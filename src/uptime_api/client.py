@@ -1,7 +1,8 @@
-"""Thin Socket.IO client for Uptime Kuma 2.5.x."""
+"""Thin Socket.IO client for Uptime Kuma 1.23.x and 2.x."""
 
 from __future__ import annotations
 
+import re
 import threading
 from dataclasses import dataclass, field
 from typing import Any
@@ -21,12 +22,19 @@ class KumaState:
     tags: list[dict[str, Any]] = field(default_factory=list)
     info: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def server_major(self) -> int | None:
+        """Major version of the server, or None when it is not known."""
+        version = _parse_version(self.info.get("version"))
+        return version[0] if version else None
+
 
 class KumaClient:
-    """Context-managed Socket.IO client for Uptime Kuma 2.5.x."""
+    """Context-managed Socket.IO client for Uptime Kuma 1.23.x and 2.x."""
 
     def __init__(self, auth: AuthConfig) -> None:
         self.auth = auth
+        self.token: str | None = None
         self._sio = socketio.Client(
             logger=False, engineio_logger=False, reconnection=False
         )
@@ -34,6 +42,7 @@ class KumaClient:
         self._monitor_event = threading.Event()
         self._notify_event = threading.Event()
         self._ready_event = threading.Event()
+        self._version_event = threading.Event()
         self._register_handlers()
 
     def _register_handlers(self) -> None:
@@ -54,6 +63,9 @@ class KumaClient:
         def _on_info(data: dict[str, Any]) -> None:
             self._state.info = dict(data or {})
             self._ready_event.set()
+            # The version is only sent after login.
+            if self._state.info.get("version"):
+                self._version_event.set()
 
     def __enter__(self) -> KumaClient:  # noqa: PYI034
         self.connect()
@@ -78,9 +90,11 @@ class KumaClient:
             # earlier is dropped without a reply.
             self._wait(self._ready_event, "info")
             if authenticate:
-                authenticate_v2(self._sio, self.auth)
+                self.token = authenticate_v2(self._sio, self.auth)
                 self._wait(self._monitor_event, "monitorList")
                 self._wait(self._notify_event, "notificationList")
+                self._wait(self._version_event, "info")
+                _check_server_version(self._state.info["version"])
         except Exception:
             self.disconnect()
             raise
@@ -136,7 +150,7 @@ class KumaClient:
 
     def add_monitor(self, payload: dict[str, Any]) -> int:
         """Create a monitor or group and return its new ID."""
-        data = _normalize_monitor_payload(payload)
+        data = _normalize_monitor_payload(payload, self._state.server_major)
         resp = self._call("add", data)
         return int(resp["monitorID"])
 
@@ -144,7 +158,7 @@ class KumaClient:
         """Merge patch with existing monitor from getMonitor and call editMonitor."""
         current = self.get_monitor(monitor_id)
         merged = {**current, **patch, "id": monitor_id}
-        data = _normalize_monitor_payload(merged)
+        data = _normalize_monitor_payload(merged, self._state.server_major)
         resp = self._call("editMonitor", data)
         return int(resp.get("monitorID", monitor_id))
 
@@ -192,15 +206,27 @@ class KumaClient:
         self._call("deleteNotification", notification_id)
 
 
-def _normalize_monitor_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Ensure required Kuma 2.5.x fields have valid types before add/editMonitor."""
+def _parse_version(raw: Any) -> tuple[int, int] | None:
+    match = re.match(r"(\d+)\.(\d+)", str(raw or ""))
+    return (int(match[1]), int(match[2])) if match else None
+
+
+def _check_server_version(raw: Any) -> None:
+    version = _parse_version(raw)
+    if version is None or not (1, 23) <= version < (3, 0):
+        raise KumaApiError(f"Unsupported Uptime Kuma version {raw}; supported: 1.23.x and 2.x.")
+
+
+def _normalize_monitor_payload(payload: dict[str, Any], server_major: int | None) -> dict[str, Any]:
+    """Ensure required fields have valid types before add/editMonitor."""
     data = dict(payload)
     data.setdefault("interval", 60)
     data.setdefault("retryInterval", 60)
     data.setdefault("resendInterval", 0)
     data.setdefault("maxretries", 0)
     data.setdefault("timeout", 48)
-    if data.get("conditions") is None:
+    # NOT NULL on Kuma 2.x, an unknown column on 1.x.
+    if server_major != 1 and data.get("conditions") is None:
         data["conditions"] = []
 
     raw_codes = data.get("accepted_statuscodes")

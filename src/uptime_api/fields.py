@@ -1,11 +1,11 @@
-"""Monitor field catalogue and secret detection for Uptime Kuma 2.5.x."""
+"""Monitor field catalogue and secret detection."""
 
 from __future__ import annotations
 
 import re
 from typing import Any
 
-# Every writable monitor field returned by Kuma 2.5.x, with the value a freshly created
+# Every writable monitor field returned by Kuma 1.23.x and 2.5.x, with the value a freshly created
 # monitor has. Used to reject typos, and to leave defaults out of exports.
 # docker_host, proxyId and remote_browser are numeric IDs: those resources are out of scope.
 MONITOR_DEFAULTS: dict[str, Any] = {
@@ -118,6 +118,52 @@ MONITOR_DEFAULTS: dict[str, Any] = {
     "sshPrivateKey": None,
     "sshPassphrase": None,
 }
+
+# Monitor fields added in Uptime Kuma 2.x. Kuma 1.x rejects them with a raw SQL error on create and
+# silently ignores them on edit.
+KUMA_2_FIELDS = frozenset({
+    "wsIgnoreSecWebsocketAcceptHeader",
+    "wsSubprotocol",
+    "location",
+    "protocol",
+    "subtype",
+    "retryOnlyOnStatusCodeFailure",
+    "domainExpiryNotification",
+    "mqttCheckType",
+    "system_service_name",
+    "cacheBust",
+    "remote_browser",
+    "screenshot_delay",
+    "snmpOid",
+    "jsonPathOperator",
+    "snmpVersion",
+    "snmpV3Username",
+    "smtpSecurity",
+    "rabbitmqNodes",
+    "conditions",
+    "ntpStratumThreshold",
+    "ntpTimeOffsetThreshold",
+    "ntpRootDispersionThreshold",
+    "ipFamily",
+    "sftpPath",
+    "sshAuthMethod",
+    "ping_numeric",
+    "ping_count",
+    "ping_per_request_timeout",
+    "saveResponse",
+    "saveErrorResponse",
+    "responseMaxLength",
+    "oauth_audience",
+    "bearer_token",
+    "gamedigToken",
+    "mqttWebsocketPath",
+    "rabbitmqUsername",
+    "rabbitmqPassword",
+    "sshUsername",
+    "sshPassword",
+    "sshPrivateKey",
+    "sshPassphrase",
+})
 
 MONITOR_KEYS = frozenset(MONITOR_DEFAULTS) | {
     "name", "type", "active", "description", "group", "notifications", "tags",

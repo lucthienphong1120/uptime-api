@@ -1,4 +1,4 @@
-"""Authentication layer for Uptime Kuma 2.5.x Socket.IO API.
+"""Authentication layer for Uptime Kuma 1.23.x and 2.x Socket.IO API.
 
 Isolated so Uptime Kuma 3.x (cookie/API key auth) can be added cleanly in v3.
 """
@@ -61,7 +61,7 @@ def _call(sio: socketio.Client, event: str, data: Any, timeout: float) -> dict[s
 
 
 def authenticate_v2(sio: socketio.Client, auth: AuthConfig) -> str | None:
-    """Authenticate an already-connected Socket.IO client against Uptime Kuma 2.5.x.
+    """Authenticate an already-connected Socket.IO client against Uptime Kuma 1.23.x and 2.x.
 
     Returns the JWT token when login succeeds with username/password, or None when
     logged in via an existing JWT token.
@@ -96,7 +96,7 @@ def authenticate_v2(sio: socketio.Client, auth: AuthConfig) -> str | None:
 
 
 def setup_admin_v2(sio: socketio.Client, username: str, password: str, timeout: float = 15.0) -> None:
-    """Create the initial admin account on a fresh Uptime Kuma 2.5.x instance."""
+    """Create the initial admin account on a fresh Uptime Kuma 1.23.x and 2.x instance."""
     resp: dict[str, Any] = _call(sio, "setup", (username, password), timeout)
     if not resp or not resp.get("ok"):
         msg = (resp or {}).get("msg", "setup failed")

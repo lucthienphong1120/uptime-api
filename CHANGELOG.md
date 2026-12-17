@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.0] - 2026-12-17
+
+### Added
+- Uptime Kuma 1.23.x support: the server version is detected at login. This replaces the v1 `api.py` script.
+- Clear errors for fields that need Uptime Kuma 2.x and for unsupported server versions.
+- CI runs the integration tests against Uptime Kuma 1.23.17 and 2.5.13.
+
+### Changed
+- Documentation is in English only, with a migration guide from v1.
+
 ## [2.0.0] - 2026-12-17
 
 ### Added

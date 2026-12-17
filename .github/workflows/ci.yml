@@ -9,9 +9,13 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        kuma: ["1.23.17", "2.5.13"]
     services:
       uptime-kuma:
-        image: louislam/uptime-kuma:2.5.13
+        image: louislam/uptime-kuma:${{ matrix.kuma }}
         env:
           UPTIME_KUMA_DB_TYPE: sqlite
         ports:
@@ -31,7 +35,7 @@ jobs:
       - name: Lint with ruff
         run: ruff check src tests
 
-      - name: Wait for Uptime Kuma 2.5.13
+      - name: Wait for Uptime Kuma ${{ matrix.kuma }}
         run: |
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3001 >/dev/null 2>&1; then

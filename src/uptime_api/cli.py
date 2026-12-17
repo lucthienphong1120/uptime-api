@@ -29,7 +29,7 @@ class _Parser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="uptime-api",
-        description="Declarative IaC CLI for Uptime Kuma 2.5.x",
+        description="Declarative IaC CLI for Uptime Kuma 1.23.x and 2.x",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
 

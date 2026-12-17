@@ -2,26 +2,26 @@
 
 [![CI](https://github.com/lucthienphong1120/uptime-api/actions/workflows/ci.yml/badge.svg)](https://github.com/lucthienphong1120/uptime-api/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-%3E%3D3.10-blue)
-![Uptime Kuma](https://img.shields.io/badge/Uptime%20Kuma-2.5.x-green)
+![Uptime Kuma](https://img.shields.io/badge/Uptime%20Kuma-1.23.x%20%7C%202.x-green)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-Declarative Infrastructure-as-Code (IaC) CLI for **Uptime Kuma 2.5.x**.  
+Declarative Infrastructure-as-Code (IaC) CLI for **Uptime Kuma 1.23.x and 2.x**.  
 Define tags, notifications, groups, and monitors in YAML using **human-readable names** instead of numeric IDs, preview diffs with `plan`, apply idempotently with `apply`, and export live state with `export`.
-
-> **Legacy v1:** The original `api.py` script (using `uptime-kuma-api`) is frozen at tag [`v1.0.0`](https://github.com/lucthienphong1120/uptime-api/tree/v1.0.0).
 
 ## Compatibility
 
-| `uptime-api` | Uptime Kuma | Transport / Auth | Status |
-|---|---|---|---|
-| `v1.0.0` | 1.x | `uptime-kuma-api` (PyPI 1.2.1) | Frozen |
-| `v2.0.x` | **2.5.x** | `python-socketio` (`login` / `loginByToken`) | **Active** |
-| `v3.0.x` | 3.x | Cookie / API Key (`Authorization` header) | Planned (after Kuma 3.0 GA) |
+| `uptime-api` | Uptime Kuma | Status |
+|---|---|---|
+| `v2.1.x` | **1.23.x** and **2.x** (CI runs against 1.23.17 and 2.5.13) | **Active** |
+| `v3.0.x` | 3.x (API key login) | Planned, once Uptime Kuma 3.0 is stable |
+| `v1.0.0` | 1.x, original `api.py` script | Frozen, replaced by `v2.1` |
+
+The server version is detected at login. Fields that only exist in Uptime Kuma 2.x, such as `ping_count` or `conditions`, are rejected with a clear error on 1.23.x.
 
 ## Installation
 
 ```bash
-pip install "git+https://github.com/lucthienphong1120/uptime-api.git@v2.0.0"
+pip install "git+https://github.com/lucthienphong1120/uptime-api.git@v2.1.0"
 ```
 
 Or for local development:
@@ -96,19 +96,26 @@ Running `uptime-api plan` or `uptime-api apply` a second time produces **0 chang
 - **CI / Ansible friendly:** `--detailed-exitcode` returns `2` when changes are detected/applied (`0` when in sync, `1` on error, including usage errors). `--json` outputs machine-readable plans.
 - **Secret masking:** `plan` and `apply` never print secrets. `export` replaces each one with its own `${KUMA_<NAME>_<FIELD>}` placeholder (pass `--reveal-secrets` to opt out). Detection goes by field name and URL, so review an export before publishing it.
 - **Out of scope:** status pages, maintenance, proxies, Docker hosts, remote browsers and settings; manage them in the Uptime Kuma UI. Monitors refer to them by numeric ID (`docker_host`, `proxyId`, `remote_browser`).
-- **v1 migration:** `uptime-api convert --monitors monitors.json --tags tags.json --notify notify.json -o kuma.yml`.
 
----
+## Migrating
 
-## Tiếng Việt
+### From the v1 script
 
-`uptime-api` v2.0 là công cụ CLI khai báo cấu hình **Uptime Kuma 2.5.x** theo mô hình IaC bằng YAML:
+| v1 `api.py` | Now |
+|---|---|
+| `-eA`, `-eM`, `-eT`, `-eN` | `uptime-api export -o kuma.yml` |
+| `-iA`, `-iM`, `-iT`, `-iN` | `uptime-api apply -f kuma.yml` |
+| JSON files exported by v1 | `uptime-api convert --monitors monitors.json --tags tags.json --notify notify.json -o kuma.yml` |
+| `-a auth.txt`, `-t token.txt` | `UPTIME_KUMA_USERNAME` + `UPTIME_KUMA_PASSWORD`, or `UPTIME_KUMA_TOKEN` |
+| `-l` (list) | `uptime-api export` |
+| `-d` (delete everything) | `apply --prune` with an empty `monitors: []`; only deletes what `uptime-api` manages |
+| `-k` (clear statistics) | Not supported: use the Uptime Kuma UI |
 
-- **Tham chiếu theo tên:** khai báo `group`, `tags`, `notifications` bằng tên thay vì ID số; bí mật lấy từ biến môi trường (`${TEN_BIEN}`).
-- **An toàn & Idempotent:**
-  - `validate`: kiểm tra cú pháp YAML, biến môi trường và tham chiếu chéo.
-  - `plan`: xem trước thay đổi mà không ghi vào Kuma (`--detailed-exitcode` trả mã `2` nếu có thay đổi).
-  - `apply`: áp dụng cấu hình; chạy lần thứ hai cho ra `0` thay đổi. Tự động gắn tag `managed-by:uptime-api` cho monitor do công cụ quản lý (và nhận quản lý nếu trùng tên monitor tạo tay).
-  - `--prune`: chỉ xoá monitor và group có tag `managed-by:uptime-api`, không bao giờ xoá thứ tạo tay.
-  - Trường không khai trong YAML thì giữ nguyên, trừ `active`, `group`, `notifications`, `tags`: bỏ trống nghĩa là đang chạy, không nhóm, không thông báo, chỉ có tag quản lý (áp cả cho monitor tạo tay được nhận quản lý).
-- **Export & chuyển đổi từ v1:** `uptime-api export` xuất cấu hình hiện tại ra YAML (mặc định che bí mật); `uptime-api convert` chuyển file JSON từ bản v1 sang YAML v2.
+### From one server to another, including Uptime Kuma 1.23 to 2.x
+
+```bash
+uptime-api export --url http://old:3001 -o kuma.yml
+# set the ${KUMA_...} variables listed in kuma.yml, then:
+uptime-api plan  --url http://new:3001 -f kuma.yml
+uptime-api apply --url http://new:3001 -f kuma.yml
+```

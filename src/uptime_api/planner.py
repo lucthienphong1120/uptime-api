@@ -1,4 +1,4 @@
-"""Diff planner and idempotent apply engine for Uptime Kuma 2.5.x."""
+"""Diff planner and idempotent apply engine for Uptime Kuma."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from typing import Any
 
 from .client import KumaClient, KumaState
 from .config import DEFAULT_MANAGED_TAG_COLOR, DesiredConfig
-from .errors import DuplicateNameError
-from .fields import is_secret
+from .errors import ConfigError, DuplicateNameError
+from .fields import KUMA_2_FIELDS, is_secret
 
 # applyExisting is a one-time flag: Kuma acts on it and always stores it as false.
 _NOTIFICATION_IGNORED = {"name", "applyExisting"}
@@ -83,6 +83,8 @@ class _Index:
 
 def build_plan(config: DesiredConfig, state: KumaState, prune: bool = False) -> PlanResult:
     """Compute idempotent diff between DesiredConfig and current KumaState."""
+    if state.server_major == 1:
+        _reject_kuma_2_fields(config)
     index = _Index.from_state(state)
     actions: list[PlanAction] = []
 
@@ -129,6 +131,16 @@ def build_plan(config: DesiredConfig, state: KumaState, prune: bool = False) -> 
         actions.extend(_prune_actions(config, state, index))
 
     return PlanResult(actions=actions)
+
+
+def _reject_kuma_2_fields(config: DesiredConfig) -> None:
+    for monitor in config.monitors:
+        unsupported = sorted(KUMA_2_FIELDS & monitor.keys())
+        if unsupported:
+            raise ConfigError(
+                f"Monitor '{monitor['name']}' uses field(s) that need Uptime Kuma 2.x: "
+                f"{', '.join(unsupported)}."
+            )
 
 
 def _prune_actions(config: DesiredConfig, state: KumaState, index: _Index) -> list[PlanAction]:

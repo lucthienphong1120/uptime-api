@@ -1,4 +1,4 @@
-"""Integration tests against a real Uptime Kuma 2.5.x instance.
+"""Integration tests against a real Uptime Kuma instance (1.23.x or 2.x).
 
 Skipped unless UPTIME_KUMA_TEST_URL is set. They create and delete monitors: point them
 at a throwaway instance only.
@@ -48,8 +48,6 @@ monitors:
 def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[KumaClient]:
     """Clean, logged-in instance; credentials exported for the CLI."""
     monkeypatch.setenv("UPTIME_KUMA_URL", KUMA_URL)
-    monkeypatch.setenv("UPTIME_KUMA_USERNAME", USERNAME)
-    monkeypatch.setenv("UPTIME_KUMA_PASSWORD", PASSWORD)
     monkeypatch.setenv("CI_HOOK", "http://127.0.0.1:9999/s3cret")
 
     setup = KumaClient(AuthConfig(url=KUMA_URL))
@@ -62,6 +60,9 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[KumaClient]:
         setup.disconnect()
 
     with KumaClient(AuthConfig(url=KUMA_URL, username=USERNAME, password=PASSWORD)) as kuma:
+        # Kuma allows 20 password logins a minute; the CLI calls below reuse this session's token.
+        assert kuma.token
+        monkeypatch.setenv("UPTIME_KUMA_TOKEN", kuma.token)
         state = kuma.fetch_state()
         for monitor_id in state.monitors:
             kuma.delete_monitor(monitor_id)
@@ -153,6 +154,21 @@ def test_export_masks_secrets_and_round_trips(
     monkeypatch.setenv("KUMA_CI_WEBHOOK_WEBHOOK_URL", os.environ["CI_HOOK"])
     code, out = _run(capsys, "plan", exported)
     assert (code, out["actions"]) == (0, [])
+
+
+def test_kuma_2_only_field_is_rejected_on_kuma_1(
+    client: KumaClient, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "kuma.yml"
+    path.write_text(
+        "monitors: [{name: p, type: ping, hostname: 127.0.0.1, ping_count: 2}]", encoding="utf-8"
+    )
+    code, out = _run(capsys, "plan", path)
+    if client.fetch_state().server_major == 1:
+        assert code == 1
+        assert "ping_count" in out["error"]
+    else:
+        assert code == 2
 
 
 def test_wrong_password_is_reported(client: KumaClient) -> None:
