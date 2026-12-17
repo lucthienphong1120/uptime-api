@@ -1,64 +1,110 @@
-# Uptime-API
+# uptime-api
 
-Ref: [lucasheld/uptime-kuma-api:latest](https://uptime-kuma-api.readthedocs.io/en/latest/index.html)
+[![CI](https://github.com/lucthienphong1120/uptime-api/actions/workflows/ci.yml/badge.svg)](https://github.com/lucthienphong1120/uptime-api/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-%3E%3D3.10-blue)
+![Uptime Kuma](https://img.shields.io/badge/Uptime%20Kuma-2.5.x-green)
+![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-## Install
+Declarative Infrastructure-as-Code (IaC) CLI for **Uptime Kuma 2.5.x**.  
+Define tags, notifications, groups, and monitors in YAML using **human-readable names** instead of numeric IDs, preview diffs with `plan`, apply idempotently with `apply`, and export live state with `export`.
 
-```sh
-pip3 install -r requirements.txt
+> **Legacy v1:** The original `api.py` script (using `uptime-kuma-api`) is frozen at tag [`v1.0.0`](https://github.com/lucthienphong1120/uptime-api/tree/v1.0.0).
+
+## Compatibility
+
+| `uptime-api` | Uptime Kuma | Transport / Auth | Status |
+|---|---|---|---|
+| `v1.0.0` | 1.x | `uptime-kuma-api` (PyPI 1.2.1) | Frozen |
+| `v2.0.x` | **2.5.x** | `python-socketio` (`login` / `loginByToken`) | **Active** |
+| `v3.0.x` | 3.x | Cookie / API Key (`Authorization` header) | Planned (after Kuma 3.0 GA) |
+
+## Installation
+
+```bash
+pip install "git+https://github.com/lucthienphong1120/uptime-api.git@v2.0.0"
 ```
 
-## Getting Started
+Or for local development:
 
-Sample example about the configuration file from `server1` and import to `server2`
-
-```sh
-# first login to get token file
-python3 api.py -u 192.168.0.100 -a auth_server1.txt
-python3 api.py -u 192.168.0.200 -a auth_server2.txt
+```bash
+pip install -e ".[dev]"
 ```
 
-```sh
-# export notify, tags and monitor files
-python3 api.py -u 192.168.0.100 -eA
+## Quick Start
+
+1. Set credentials via environment variables (recommended for CI/Ansible):
+
+```bash
+export UPTIME_KUMA_URL="http://127.0.0.1:3001"
+export UPTIME_KUMA_USERNAME="admin"
+export UPTIME_KUMA_PASSWORD="your-password"
+export TELEGRAM_BOT_TOKEN="123456:ABC-DEF"
+export TELEGRAM_CHAT_ID="-1001234567890"
 ```
 
-```sh
-# import notify, tags and monitor files
-python3 api.py -u 192.168.0.200 -iA
+2. Create `monitors.yml`:
+
+```yaml
+version: 2
+managed_tag: managed-by:uptime-api
+
+tags:
+  - name: env:prod
+    color: "#16a34a"
+
+notifications:
+  - name: telegram-ops
+    type: telegram
+    telegramBotToken: ${TELEGRAM_BOT_TOKEN}
+    telegramChatID: ${TELEGRAM_CHAT_ID}
+
+groups:
+  - name: Web Apps
+    description: Public HTTPS endpoints
+
+monitors:
+  - name: example-web
+    type: http
+    url: https://example.com
+    interval: 60
+    expiryNotification: true
+    group: Web Apps
+    tags: [env:prod]
+    notifications: [telegram-ops]
 ```
 
-## Usage
+3. Validate, preview, and apply:
 
-```sh
-# python3 api.py --help
-usage: api.py [-h] -u HOST [-p PORT] [-a AUTH] [-t TOKEN] [-eA] [-iA] [-eM EXPORT_MONITOR] [-iM IMPORT_MONITOR]
-              [-eT EXPORT_TAGS] [-iT IMPORT_TAGS] [-eN EXPORT_NOTIFY] [-iN IMPORT_NOTIFY] [-l] [-d] [-k]
-
-Script IaC Cấu hình Uptime Kuma sử dụng RestAPI
-
-optional arguments:
-  -h, --help            show this help message and exit
-  -u HOST, --host HOST  IP của Host Uptime Kuma (VD: 127.0.0.1)
-  -p PORT, --port PORT  Chỉ định Port của Uptime Kuma (Default: 3001)
-  -a AUTH, --auth AUTH  Đường dẫn đến file xác thực username:password (Default: auth.txt)
-  -t TOKEN, --token TOKEN
-                        Chỉ định file chứa token (Default: token_ip.txt)
-  -eA, --export-all     Xuất toàn bộ Monitor/Notify/Tags ra filename mặc định
-  -iA, --import-all     Nhập toàn bộ Monitor/Notify/Tags từ filename mặc định
-  -eM EXPORT_MONITOR, --export-monitor EXPORT_MONITOR
-                        Xuất danh sách Monitor ra file JSON (VD: monitors.json)
-  -iM IMPORT_MONITOR, --import-monitor IMPORT_MONITOR
-                        Nhập danh sách Monitor từ file JSON (VD: monitors.json)
-  -eT EXPORT_TAGS, --export-tags EXPORT_TAGS
-                        Xuất danh sách Tags ra file JSON (VD: tags.json)
-  -iT IMPORT_TAGS, --import-tags IMPORT_TAGS
-                        Nhập danh sách Tags từ file JSON (VD: tags.json)
-  -eN EXPORT_NOTIFY, --export-notify EXPORT_NOTIFY
-                        Xuất danh sách Notify ra file JSON (VD: notify.json)
-  -iN IMPORT_NOTIFY, --import-notify IMPORT_NOTIFY
-                        Nhập danh sách Notify từ file JSON (VD: notify.json)
-  -l, --list            Liệt kê danh sách Monitor
-  -d, --delete          Xóa tất cả các Monitor
-  -k, --clean-up        Dọn dẹp dữ liệu (events, heartbeats, stats)
+```bash
+uptime-api validate -f monitors.yml
+uptime-api plan -f monitors.yml --detailed-exitcode
+uptime-api apply -f monitors.yml
 ```
+
+Running `uptime-api plan` or `uptime-api apply` a second time produces **0 changes**.
+
+## Key Features & Safety Model
+
+- **Directory support:** `-f config/` merges all `*.yml` and `*.yaml` files in alphabetical order.
+- **Name-based references:** Monitors reference `group`, `tags`, and `notifications` by name. Duplicate names on Uptime Kuma fail fast instead of guessing.
+- **Safe ownership & `--prune`:**
+  - Every monitor managed by `uptime-api` receives the `managed_tag` (`managed-by:uptime-api` by default).
+  - If a manual monitor already exists with the same name as a YAML entry, `apply` updates it and attaches `managed_tag`.
+  - `--prune` only deletes monitors that carry `managed_tag`. Manual monitors are never deleted.
+- **CI / Ansible friendly:** `--detailed-exitcode` returns `2` when changes are detected/applied (`0` when in sync, `1` on error). `--json` outputs machine-readable plans.
+- **Secret masking:** `export` masks sensitive fields with `${ENV_VAR}` placeholders by default (pass `--reveal-secrets` to opt out).
+- **v1 migration:** `uptime-api convert --monitors monitors.json --tags tags.json --notify notify.json -o kuma.yml`.
+
+---
+
+## Tiếng Việt
+
+`uptime-api` v2.0 là công cụ CLI khai báo cấu hình **Uptime Kuma 2.5.x** theo mô hình IaC bằng YAML:
+
+- **Tham chiếu theo tên:** khai báo `group`, `tags`, `notifications` bằng tên thay vì ID số; bí mật lấy từ biến môi trường (`${TEN_BIEN}`).
+- **An toàn & Idempotent:**
+  - `validate`: kiểm tra cú pháp YAML, biến môi trường và tham chiếu chéo.
+  - `plan`: xem trước thay đổi mà không ghi vào Kuma (`--detailed-exitcode` trả mã `2` nếu có thay đổi).
+  - `apply`: áp dụng cấu hình; chạy lần thứ hai cho ra `0` thay đổi. Tự động gắn tag `managed-by:uptime-api` cho monitor do công cụ quản lý (và nhận quản lý nếu trùng tên monitor tạo tay).
+  - `--prune`: chỉ xoá monitor có tag `managed-by:uptime-api`, không bao giờ xoá monitor tạo tay.
+- **Export & chuyển đổi từ v1:** `uptime-api export` xuất cấu hình hiện tại ra YAML (mặc định che bí mật); `uptime-api convert` chuyển file JSON từ bản v1 sang YAML v2.

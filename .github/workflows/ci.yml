@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      uptime-kuma:
+        image: louislam/uptime-kuma:2.5.13
+        ports:
+          - 3001:3001
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install package and dev dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Lint with ruff
+        run: ruff check src tests
+
+      - name: Wait for Uptime Kuma 2.5.13
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3001 >/dev/null 2>&1; then
+              echo "Uptime Kuma ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Uptime Kuma did not start in time"
+          exit 1
+
+      - name: Run unit and integration tests
+        env:
+          UPTIME_KUMA_TEST_URL: http://127.0.0.1:3001
+        run: pytest -v
