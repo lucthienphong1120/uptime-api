@@ -13,10 +13,9 @@ Define tags, notifications, groups, and monitors in YAML using **human-readable 
 | `uptime-api` | Uptime Kuma | Status |
 |---|---|---|
 | `v2.1.x` | **1.23.x** and **2.x** (CI runs against 1.23.17 and 2.5.13) | **Active** |
-| `v3.0.x` | 3.x (API key login) | Planned, once Uptime Kuma 3.0 is stable |
 | `v1.0.0` | 1.x, original `api.py` script | Frozen, replaced by `v2.1` |
 
-The server version is detected at login. Fields that only exist in Uptime Kuma 2.x, such as `ping_count` or `conditions`, are rejected with a clear error on 1.23.x.
+The server version is detected at login; Uptime Kuma 3.x uses a different login and is not supported. Fields that only exist in Uptime Kuma 2.x, such as `ping_count` or `conditions`, are rejected with a clear error on 1.23.x.
 
 ## Installation
 

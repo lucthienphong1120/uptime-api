@@ -1,6 +1,6 @@
 """Authentication layer for Uptime Kuma 1.23.x and 2.x Socket.IO API.
 
-Isolated so Uptime Kuma 3.x (cookie/API key auth) can be added cleanly in v3.
+Uptime Kuma 3.x replaced these events with cookie and API key auth and is not supported.
 """
 
 from __future__ import annotations
