@@ -176,6 +176,14 @@ class KumaClient:
 def _normalize_monitor_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Ensure required Kuma 2.5.x fields have valid types before add/editMonitor."""
     data = dict(payload)
+    if data.get("type") != "group":
+        data.setdefault("interval", 60)
+        data.setdefault("retryInterval", 60)
+        data.setdefault("resendInterval", 0)
+        data.setdefault("maxretries", 0)
+        data.setdefault("timeout", 48)
+        data.setdefault("conditions", [])
+
     raw_codes = data.get("accepted_statuscodes")
     if not raw_codes:
         data["accepted_statuscodes"] = ["200-299"]
