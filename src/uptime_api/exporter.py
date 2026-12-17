@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -10,49 +11,27 @@ import yaml
 
 from .client import KumaState
 from .config import DEFAULT_MANAGED_TAG
+from .errors import ConfigError
+from .fields import MONITOR_DEFAULTS, is_secret
 
-_SECRET_ENV_HINTS = {
-    "telegramBotToken": "${TELEGRAM_BOT_TOKEN}",
-    "telegramChatID": "${TELEGRAM_CHAT_ID}",
-    "password": "${MONITOR_PASSWORD}",
-    "smtpPass": "${SMTP_PASSWORD}",
-    "discordWebhookUrl": "${DISCORD_WEBHOOK_URL}",
-    "slackWebhookURL": "${SLACK_WEBHOOK_URL}",
-    "webhookURL": "${WEBHOOK_URL}",
-    "pushToken": "${PUSH_TOKEN}",
-    "apiKey": "${API_KEY}",
-    "token": "${TOKEN}",
-    "authPass": "${AUTH_PASSWORD}",
-    "basic_auth_pass": "${BASIC_AUTH_PASSWORD}",
-    "tlsKey": "${TLS_KEY}",
-    "oauth_client_secret": "${OAUTH_CLIENT_SECRET}",
-}
 
-_MONITOR_EXPORT_FIELDS = (
-    "type",
-    "active",
-    "url",
-    "hostname",
-    "port",
-    "method",
-    "interval",
-    "retryInterval",
-    "resendInterval",
-    "maxretries",
-    "timeout",
-    "ignoreTls",
-    "expiryNotification",
-    "upsideDown",
-    "accepted_statuscodes",
-    "keyword",
-    "dns_resolve_type",
-    "dns_resolve_server",
-    "description",
-    "basic_auth_user",
-    "basic_auth_pass",
-    "headers",
-    "body",
-)
+class _Masker:
+    """Replace secrets with one distinct ${ENV_VAR} per resource and field."""
+
+    def __init__(self, reveal: bool) -> None:
+        self._reveal = reveal
+        self._used: set[str] = set()
+
+    def __call__(self, resource: str, key: str, val: Any, notification: bool = False) -> Any:
+        if self._reveal or not is_secret(key, val, notification):
+            return val
+        snake = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", key)
+        base = re.sub(r"[^A-Z0-9]+", "_", f"KUMA_{resource}_{snake}".upper()).strip("_")
+        name, n = base, 2
+        while name in self._used:
+            name, n = f"{base}_{n}", n + 1
+        self._used.add(name)
+        return f"${{{name}}}"
 
 
 def export_state_to_dict(
@@ -61,6 +40,7 @@ def export_state_to_dict(
     managed_tag: str = DEFAULT_MANAGED_TAG,
 ) -> dict[str, Any]:
     """Convert a KumaState snapshot into a v2 YAML-compatible dict."""
+    mask = _Masker(reveal_secrets)
     tags_out = [
         {"name": t["name"], "color": t.get("color", "#4b5563")}
         for t in sorted(state.tags, key=lambda x: str(x.get("name", "")))
@@ -79,12 +59,11 @@ def export_state_to_dict(
             "name": name,
             "type": cfg.get("type") or n.get("type") or "",
             "isDefault": bool(n.get("isDefault", cfg.get("isDefault", False))),
-            "applyExisting": bool(n.get("applyExisting", cfg.get("applyExisting", False))),
         }
         for k, v in cfg.items():
             if k in {"name", "type", "isDefault", "applyExisting"}:
                 continue
-            entry[k] = v if reveal_secrets else _mask_secret(k, v)
+            entry[k] = mask(name, k, v, notification=True)
         notifications_out.append(entry)
 
     group_id_to_name = {
@@ -108,7 +87,7 @@ def export_state_to_dict(
             groups_out.append(grp)
         else:
             monitors_out.append(
-                _export_monitor(m, group_id_to_name, notif_id_to_name, reveal_secrets, managed_tag)
+                _export_monitor(m, group_id_to_name, notif_id_to_name, mask, managed_tag)
             )
 
     return {
@@ -149,20 +128,26 @@ def _export_monitor(
     m: dict[str, Any],
     group_id_to_name: dict[int, str],
     notif_id_to_name: dict[str, str],
-    reveal_secrets: bool,
+    mask: _Masker,
     managed_tag: str,
 ) -> dict[str, Any]:
-    item: dict[str, Any] = {"name": m["name"]}
-    for key in _MONITOR_EXPORT_FIELDS:
+    item: dict[str, Any] = {
+        "name": m["name"],
+        "type": m.get("type"),
+        # A child of a paused group reports active=false whatever its own state is.
+        "active": bool(m.get("active", True)) or bool(m.get("forceInactive")),
+    }
+    if m.get("description"):
+        item["description"] = m["description"]
+    for key, default in MONITOR_DEFAULTS.items():
         val = m.get(key)
-        if val is None or val == "":
+        if val is None or val == "" or val == default:
             continue
-        if key == "active" or key in {"ignoreTls", "expiryNotification", "upsideDown"}:
-            item[key] = bool(val)
+        if isinstance(default, bool):
+            val = bool(val)
         elif key == "accepted_statuscodes" and isinstance(val, list):
-            item[key] = [str(c) for c in val]
-        else:
-            item[key] = val if reveal_secrets else _mask_secret(key, val)
+            val = [str(c) for c in val]
+        item[key] = mask(m["name"], key, val)
 
     parent_id = m.get("parent")
     if parent_id is not None and int(parent_id) in group_id_to_name:
@@ -205,17 +190,14 @@ def _parse_notif_cfg(n: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in n.items() if k not in {"id", "userId"}}
 
 
-def _mask_secret(key: str, val: Any) -> Any:
-    if key in _SECRET_ENV_HINTS and val not in (None, ""):
-        return _SECRET_ENV_HINTS[key]
-    return val
-
-
 def _load_json_list(path: str | Path | None) -> list[dict[str, Any]]:
     if not path:
         return []
     p = Path(path)
-    if not p.exists():
-        return []
-    data = json.loads(p.read_text(encoding="utf-8"))
-    return list(data) if isinstance(data, list) else []
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ConfigError(f"Cannot read v1 export {p}: {exc}") from exc
+    if not isinstance(data, list):
+        raise ConfigError(f"v1 export {p} must be a JSON list.")
+    return data

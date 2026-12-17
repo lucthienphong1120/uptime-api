@@ -27,10 +27,13 @@ class KumaClient:
 
     def __init__(self, auth: AuthConfig) -> None:
         self.auth = auth
-        self._sio = socketio.Client(logger=False, engineio_logger=False)
+        self._sio = socketio.Client(
+            logger=False, engineio_logger=False, reconnection=False
+        )
         self._state = KumaState()
         self._monitor_event = threading.Event()
         self._notify_event = threading.Event()
+        self._ready_event = threading.Event()
         self._register_handlers()
 
     def _register_handlers(self) -> None:
@@ -50,6 +53,7 @@ class KumaClient:
         @self._sio.on("info")
         def _on_info(data: dict[str, Any]) -> None:
             self._state.info = dict(data or {})
+            self._ready_event.set()
 
     def __enter__(self) -> KumaClient:  # noqa: PYI034
         self.connect()
@@ -69,10 +73,22 @@ class KumaClient:
         except Exception as exc:
             raise KumaApiError(f"Failed to connect to {self.auth.url}: {exc}") from exc
 
-        if authenticate:
-            authenticate_v2(self._sio, self.auth)
-            self._monitor_event.wait(timeout=self.auth.timeout)
-            self._notify_event.wait(timeout=self.auth.timeout)
+        try:
+            # Kuma registers its event handlers only after sending "info"; anything emitted
+            # earlier is dropped without a reply.
+            self._wait(self._ready_event, "info")
+            if authenticate:
+                authenticate_v2(self._sio, self.auth)
+                self._wait(self._monitor_event, "monitorList")
+                self._wait(self._notify_event, "notificationList")
+        except Exception:
+            self.disconnect()
+            raise
+
+    def _wait(self, event: threading.Event, name: str) -> None:
+        """Wait for a server push; never go on with a missing (empty) snapshot."""
+        if not event.wait(timeout=self.auth.timeout):
+            raise KumaApiError(f"Timed out waiting for '{name}' from Uptime Kuma.")
 
     def disconnect(self) -> None:
         """Disconnect if connected."""
@@ -101,6 +117,9 @@ class KumaClient:
 
     def fetch_state(self) -> KumaState:
         """Return current monitors, notifications, tags, and server info."""
+        self._monitor_event.clear()
+        self._call("getMonitorList")
+        self._wait(self._monitor_event, "monitorList")
         tags_resp = self._call("getTags")
         self._state.tags = list(tags_resp.get("tags") or [])
         return KumaState(
@@ -176,13 +195,13 @@ class KumaClient:
 def _normalize_monitor_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Ensure required Kuma 2.5.x fields have valid types before add/editMonitor."""
     data = dict(payload)
-    if data.get("type") != "group":
-        data.setdefault("interval", 60)
-        data.setdefault("retryInterval", 60)
-        data.setdefault("resendInterval", 0)
-        data.setdefault("maxretries", 0)
-        data.setdefault("timeout", 48)
-        data.setdefault("conditions", [])
+    data.setdefault("interval", 60)
+    data.setdefault("retryInterval", 60)
+    data.setdefault("resendInterval", 0)
+    data.setdefault("maxretries", 0)
+    data.setdefault("timeout", 48)
+    if data.get("conditions") is None:
+        data["conditions"] = []
 
     raw_codes = data.get("accepted_statuscodes")
     if not raw_codes:

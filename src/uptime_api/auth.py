@@ -52,6 +52,14 @@ class AuthConfig:
         )
 
 
+def _call(sio: socketio.Client, event: str, data: Any, timeout: float) -> dict[str, Any]:
+    try:
+        return sio.call(event, data, timeout=timeout) or {}
+    except socketio.exceptions.SocketIOError as exc:
+        reason = str(exc) or type(exc).__name__
+        raise AuthError(f"Socket.IO call '{event}' failed: {reason}") from exc
+
+
 def authenticate_v2(sio: socketio.Client, auth: AuthConfig) -> str | None:
     """Authenticate an already-connected Socket.IO client against Uptime Kuma 2.5.x.
 
@@ -59,7 +67,7 @@ def authenticate_v2(sio: socketio.Client, auth: AuthConfig) -> str | None:
     logged in via an existing JWT token.
     """
     if auth.token:
-        resp: dict[str, Any] = sio.call("loginByToken", auth.token, timeout=auth.timeout)
+        resp: dict[str, Any] = _call(sio, "loginByToken", auth.token, auth.timeout)
         if not resp or not resp.get("ok"):
             msg = (resp or {}).get("msg", "loginByToken failed")
             raise AuthError(f"Token authentication failed: {msg}")
@@ -78,7 +86,7 @@ def authenticate_v2(sio: socketio.Client, auth: AuthConfig) -> str | None:
     if auth.totp_token:
         payload["token"] = auth.totp_token
 
-    resp = sio.call("login", payload, timeout=auth.timeout)
+    resp = _call(sio, "login", payload, auth.timeout)
     if not resp or not resp.get("ok"):
         if resp and resp.get("tokenRequired"):
             raise AuthError("2FA token required (--2fa-token or UPTIME_KUMA_2FA_TOKEN).")
@@ -89,7 +97,7 @@ def authenticate_v2(sio: socketio.Client, auth: AuthConfig) -> str | None:
 
 def setup_admin_v2(sio: socketio.Client, username: str, password: str, timeout: float = 15.0) -> None:
     """Create the initial admin account on a fresh Uptime Kuma 2.5.x instance."""
-    resp: dict[str, Any] = sio.call("setup", (username, password), timeout=timeout)
+    resp: dict[str, Any] = _call(sio, "setup", (username, password), timeout)
     if not resp or not resp.get("ok"):
         msg = (resp or {}).get("msg", "setup failed")
         raise AuthError(f"Initial admin setup failed: {msg}")

@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from uptime_api.cli import main
 from uptime_api.config import load_config
 from uptime_api.errors import ConfigError
 
@@ -73,3 +74,32 @@ def test_unknown_reference_raises(tmp_path: Path) -> None:
     )
     with pytest.raises(ConfigError, match="unknown group 'Nope'"):
         load_config(cfg_file)
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("monitors: [{name: a, type: ping, intervall: 60}]", "intervall"),
+        ("groups: [{name: a, weight: 1}]", "weight"),
+        ("groups: [{name: a, parent: b}, {name: b, parent: a}]", "cycle"),
+        ("monitors: [{name: 123, type: ping}]", "string"),
+    ],
+)
+def test_rejects_invalid_config(tmp_path: Path, body: str, message: str) -> None:
+    path = tmp_path / "kuma.yml"
+    path.write_text(body, encoding="utf-8")
+    with pytest.raises(ConfigError, match=message):
+        load_config(path)
+
+
+def test_numeric_fields_from_env_become_int(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SSH_PORT", "2222")
+    path = tmp_path / "kuma.yml"
+    path.write_text("monitors: [{name: a, type: port, hostname: h, port: '${SSH_PORT}'}]", encoding="utf-8")
+    assert load_config(path).monitors[0]["port"] == 2222
+
+
+def test_usage_error_exits_1_not_2() -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["plan"])
+    assert exc.value.code == 1

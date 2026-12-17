@@ -11,6 +11,7 @@ from typing import Any
 import yaml
 
 from .errors import ConfigError
+from .fields import GROUP_KEYS, INT_FIELDS, MONITOR_KEYS
 
 DEFAULT_MANAGED_TAG = "managed-by:uptime-api"
 DEFAULT_MANAGED_TAG_COLOR = "#2563eb"
@@ -97,14 +98,24 @@ def validate_config(config: DesiredConfig) -> None:
     _index_unique(config.monitors, "monitors", required_fields=("name", "type"))
 
     for group in config.groups:
+        _reject_unknown_keys(group, GROUP_KEYS, "Group")
         parent = group.get("parent")
         if parent and parent not in group_names:
             raise ConfigError(f"Group '{group['name']}' references unknown parent '{parent}'.")
         if parent == group["name"]:
             raise ConfigError(f"Group '{group['name']}' cannot be its own parent.")
+    _reject_group_cycles(config.groups)
 
     for monitor in config.monitors:
         name = monitor["name"]
+        _reject_unknown_keys(monitor, MONITOR_KEYS, "Monitor")
+        for key in INT_FIELDS & monitor.keys():
+            # ${ENV_VAR} always yields a string; Kuma stores these as numbers.
+            if isinstance(monitor[key], str) and monitor[key].isdigit():
+                monitor[key] = int(monitor[key])
+        codes = monitor.get("accepted_statuscodes")
+        if codes is not None and not isinstance(codes, list):
+            raise ConfigError(f"Monitor '{name}': 'accepted_statuscodes' must be a list.")
         if monitor["type"] == "group":
             raise ConfigError(
                 f"Monitor '{name}' has type 'group'; define groups in the 'groups' section instead."
@@ -123,6 +134,24 @@ def validate_config(config: DesiredConfig) -> None:
             tag_name = tag_ref["name"] if isinstance(tag_ref, dict) else str(tag_ref)
             if tag_name != config.managed_tag and tag_name not in tag_names:
                 raise ConfigError(f"Monitor '{name}' references unknown tag '{tag_name}'.")
+
+
+def _reject_unknown_keys(item: dict[str, Any], allowed: frozenset[str], kind: str) -> None:
+    unknown = sorted(str(k) for k in item.keys() - allowed)
+    if unknown:
+        raise ConfigError(f"{kind} '{item['name']}' has unknown field(s): {', '.join(unknown)}.")
+
+
+def _reject_group_cycles(groups: list[dict[str, Any]]) -> None:
+    parents = {g["name"]: g.get("parent") for g in groups}
+    for name, parent in parents.items():
+        seen = {name}
+        current = parent
+        while current:
+            if current in seen:
+                raise ConfigError(f"Group '{name}' is part of a parent cycle.")
+            seen.add(current)
+            current = parents[current]
 
 
 def _collect_yaml_files(target: Path) -> list[Path]:
@@ -175,7 +204,9 @@ def _index_unique(
         for req in required_fields:
             if not item.get(req):
                 raise ConfigError(f"Item #{idx} in '{section}' is missing required field '{req}'.")
-        name = str(item["name"])
+        name = item["name"]
+        if not isinstance(name, str):
+            raise ConfigError(f"Name {name!r} in '{section}' must be a string; quote it.")
         if name in seen:
             raise ConfigError(f"Duplicate name '{name}' in '{section}'.")
         seen.add(name)

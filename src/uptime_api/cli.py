@@ -7,6 +7,7 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import NoReturn
 
 from . import __version__
 from .auth import AuthConfig
@@ -17,8 +18,16 @@ from .exporter import convert_v1_files, dump_yaml, export_state_to_dict
 from .planner import PlanResult, apply_plan, build_plan
 
 
+class _Parser(argparse.ArgumentParser):
+    """Exit 1 on usage errors: 2 means "changes" with --detailed-exitcode."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(1, f"{self.prog}: error: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="uptime-api",
         description="Declarative IaC CLI for Uptime Kuma 2.5.x",
     )
