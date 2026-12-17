@@ -7,7 +7,7 @@ from typing import Any
 
 # Every writable monitor field returned by Kuma 2.5.x, with the value a freshly created
 # monitor has. Used to reject typos, and to leave defaults out of exports.
-# docker_host, proxyId and remote_browser are numeric IDs until v2.1 manages those resources.
+# docker_host, proxyId and remote_browser are numeric IDs: those resources are out of scope.
 MONITOR_DEFAULTS: dict[str, Any] = {
     "url": None,
     "wsIgnoreSecWebsocketAcceptHeader": False,

@@ -95,7 +95,7 @@ Running `uptime-api plan` or `uptime-api apply` a second time produces **0 chang
 - **Typos fail early:** `validate` rejects unknown monitor and group fields (Kuma itself ignores them silently on edit). Field names are the ones Kuma uses, for example `retryInterval`, `ignoreTls`, `accepted_statuscodes`.
 - **CI / Ansible friendly:** `--detailed-exitcode` returns `2` when changes are detected/applied (`0` when in sync, `1` on error, including usage errors). `--json` outputs machine-readable plans.
 - **Secret masking:** `plan` and `apply` never print secrets. `export` replaces each one with its own `${KUMA_<NAME>_<FIELD>}` placeholder (pass `--reveal-secrets` to opt out). Detection goes by field name and URL, so review an export before publishing it.
-- **Not managed yet (v2.1):** status pages, maintenance, proxies, Docker hosts, remote browsers. `docker_host`, `proxyId` and `remote_browser` take numeric IDs until then.
+- **Out of scope:** status pages, maintenance, proxies, Docker hosts, remote browsers and settings; manage them in the Uptime Kuma UI. Monitors refer to them by numeric ID (`docker_host`, `proxyId`, `remote_browser`).
 - **v1 migration:** `uptime-api convert --monitors monitors.json --tags tags.json --notify notify.json -o kuma.yml`.
 
 ---
